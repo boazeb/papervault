@@ -1,5 +1,5 @@
-// Some crypto deps (bip39, crypto-js, etc.) expect Node's Buffer/process as browser
-// globals. vite-plugin-node-polyfills handles the `crypto`/`stream`/etc. module imports,
+// Some deps (bip39, @react-pdf, etc.) expect Node's Buffer/process as browser
+// globals. vite-plugin-node-polyfills handles the `stream`/`buffer`/etc. module imports,
 // but we set the globals explicitly here so they're guaranteed present at runtime.
 import { Buffer } from 'buffer';
 import process from 'process';

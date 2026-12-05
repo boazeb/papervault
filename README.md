@@ -146,7 +146,7 @@ This is open source software. Security researchers are encouraged to review the 
 ### Cryptographic Foundation
 
 - **Algorithm**: Shamir's Secret Sharing over GF(2^8). Vaults use [shamir-secret-sharing](https://github.com/privy-io/shamir-secret-sharing).
-- **Encryption**: AES-256-GCM (authenticated) for v2 vaults via the Web Crypto API; legacy v1 vaults use AES-256-CTR and remain supported for unlock and backwards compatability.
+- **Encryption**: AES-256-GCM (authenticated) via the Web Crypto API. Vaults in the original v1 format (AES-256-CTR) are no longer supported; [PaperVault 1.3.0](https://github.com/boazeb/papervault/releases/tag/1.3.0) is the last release that can unlock them.
 - **Key Generation**: Cryptographically secure random number generation via `crypto.getRandomValues()` (Web Crypto API).
 - **QR Codes**: Version 6-8 QR codes with level-M error correction (~15% damage recovery) for reliable scanning from paper.
 
@@ -204,8 +204,7 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 ## 🙏 Acknowledgments
 
 - [Shamir's Secret Sharing](https://en.wikipedia.org/wiki/Shamir%27s_Secret_Sharing) algorithm by Adi Shamir
-- [shamir-secret-sharing](https://github.com/privy-io/shamir-secret-sharing) (v2 vaults)
-- [secrets.js](https://github.com/amper5and/secrets.js) (legacy v1 vaults)
+- [shamir-secret-sharing](https://github.com/privy-io/shamir-secret-sharing)
 
 
 ## 📞 Support

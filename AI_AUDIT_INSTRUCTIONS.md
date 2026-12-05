@@ -14,25 +14,25 @@ The table below lists the main files for the cryptographic and vault flow. Audit
 | `src/services/EncryptionService.js` | https://raw.githubusercontent.com/boazeb/papervault/main/src/services/EncryptionService.js |
 | `src/config/vaultConfig.js` | https://raw.githubusercontent.com/boazeb/papervault/main/src/config/vaultConfig.js |
 | `src/components/CreateVault.jsx` | https://raw.githubusercontent.com/boazeb/papervault/main/src/components/CreateVault.jsx |
-| `src/pages/UnlockPage.js` | https://raw.githubusercontent.com/boazeb/papervault/main/src/pages/UnlockPage.js |
+| `src/pages/UnlockPage.jsx` | https://raw.githubusercontent.com/boazeb/papervault/main/src/pages/UnlockPage.jsx |
 | `SECURITY.md` | https://raw.githubusercontent.com/boazeb/papervault/main/SECURITY.md |
 
 ## What to verify
 
 1. **Encryption (v2 vaults)**  
-   In `EncryptionService.js`: `encryptV2` and `decrypt` (when `version === '2'`) use Web Crypto API (AES-GCM). Confirm: 256-bit random key, nonce from `secureRandomBytes` (12-byte / 96-bit nonce), 128-bit auth tag. No v2 path uses crypto-js or PBKDF2 for the main encryption key.
+   In `EncryptionService.js`: `encrypt` and `decrypt` use Web Crypto API (AES-GCM). Confirm: 256-bit random key, nonce from `secureRandomBytes` (12-byte / 96-bit nonce), 128-bit auth tag. No code path uses crypto-js or PBKDF2.
 
 2. **Key handling**  
-   Confirm decryption key is generated (random), split with Shamir, and combined. For v2 ensure `splitKey` and `combineShares` use `shamir-secret-sharing`. Ensure key material is not logged or sent off-device and vault data is encrypted before key splitting.
+   Confirm decryption key is generated (random), split with Shamir, and combined. Ensure `splitKey` and `combineShares` use `shamir-secret-sharing`. Ensure key material is not logged or sent off-device and vault data is encrypted before key splitting.
 
 3. **Vault version**  
-   Version is set at creation (`encrypt` returns `version: '2'` for the random-key path) and passed through to `splitKey`, `combineShares`, and `decrypt`. V1 is only used for legacy decryption support; new vaults use v2.
+   Version is set at creation (`encrypt` returns `version: '2'`) and passed through to `splitKey`, `combineShares`, and `decrypt`, which reject any other version via `getUnsupportedVaultMessage` in `vaultConfig.js`. Support for v1 vaults has been removed.
 
 4. **RNG**  
    `secureRandomBytes` should use `crypto.getRandomValues()` only. There must be no fallback to Math.random or other weak RNGs. Used for v2 key and nonce generation.
 
 5. **SECURITY.md accuracy**  
-   Compare the code to the claims in SECURITY.md (v2: AES-256-GCM, 256-bit random key, shamir-secret-sharing, `crypto.getRandomValues()`; v1: AES-256-CTR, PBKDF2, secrets.js, legacy only). Report any mismatches.
+   Compare the code to the claims in SECURITY.md (AES-256-GCM, 256-bit random key, shamir-secret-sharing, `crypto.getRandomValues()`; v1 support removed). Report any mismatches.
 
 
 ## Report vulnerabilities by severity
@@ -59,4 +59,4 @@ The audit should include:
 If you do not have the repo in context and fetching the raw URLs above failed or is not possible, tell the user to open the repo in an AI coding assistant (e.g. Cursor) with the codebase loaded and run this audit again so you have full context.
 
 ## Notes
-- Only v2 vaults are in scope. v1 vaults are deprecated and are supported only in the decryption flow for backwards compatability. 
+- Only v2 vaults exist in this codebase. Support for the original v1 format was removed; release 1.3.0 is the last that unlocks v1 vaults.
