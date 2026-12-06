@@ -10,6 +10,8 @@
 
 PaperVault encrypts your secrets and splits the decryption key into shards that can be printed on paper or saved to digital media. Keys are split using [Shamir's Secret Sharing](https://en.wikipedia.org/wiki/Shamir%27s_Secret_Sharing). Choose how many keys to create and how many are needed to unlock—for example, 5 keys with any 3 required (3-of-5).
 
+**No public-key cryptography.** Vaults are encrypted with NIST-standard AES-256-GCM, and the key is split with Shamir's Secret Sharing, which reveals nothing below the threshold however much computing power an attacker has. Neither relies on the public-key math (elliptic curves, RSA, lattices) that quantum computers and recent AI-assisted cryptanalysis target. [Details](#cryptographic-foundation)
+
 ## 🚀 Quick Start
 
 Pick what fits:
