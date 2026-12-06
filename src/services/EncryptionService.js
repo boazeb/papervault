@@ -1,15 +1,12 @@
-import secrets from 'secrets.js';
 import { split as shamirSplit, combine as shamirCombine } from 'shamir-secret-sharing';
-import { CURRENT_VAULT_VERSION, VAULT_VERSIONS } from '../config/vaultConfig';
+import { CURRENT_VAULT_VERSION, getUnsupportedVaultMessage } from '../config/vaultConfig';
 import { LIMITS } from '../config/limits';
 
-import CryptoJS from 'crypto-js';
 import * as bip39 from 'bip39';
 
 const GCM_NONCE_BYTES = 12;
 
 // Validation constants for decrypt inputs
-const IV_BYTES = 16;
 const KEY_BYTES = 32;
 const MAX_CIPHERTEXT_HEX_LENGTH = 2 * 1024 * 1024; // 2MB hex = 1MB plaintext max
 
@@ -44,19 +41,6 @@ function uint8ArrayToHex(arr) {
     return Array.from(arr).map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
-function uint8ArrayToWordArray(arr) {
-    const words = [];
-    for (let i = 0; i < arr.length; i += 4) {
-        words.push(
-            (arr[i] << 24) |
-            ((arr[i + 1] || 0) << 16) |
-            ((arr[i + 2] || 0) << 8) |
-            (arr[i + 3] || 0)
-        );
-    }
-    return CryptoJS.lib.WordArray.create(words, arr.length);
-}
-
 function validateHexInput(value, label, exactBytes, maxHexLength) {
     if (typeof value !== 'string' || value.length === 0) {
         throw new Error(`Invalid ${label}: must be a non-empty hex string.`);
@@ -78,143 +62,84 @@ function validateHexInput(value, label, exactBytes, maxHexLength) {
     }
 }
 
+function assertSupportedVersion(version) {
+    const message = getUnsupportedVaultMessage(version);
+    if (message) {
+        throw new Error(message);
+    }
+}
+
 export class EncryptionService {
-    static encrypt = async (dataToEncrypt, password) => {
+    // AES-256-GCM with a fresh random 256-bit key and 96-bit nonce per vault.
+    static encrypt = async (dataToEncrypt) => {
         if (typeof dataToEncrypt !== 'string') {
             throw new Error('Secret data must be a string.');
         }
-        if (!password) {
-            const keyBytes = secureRandomBytes(32);
-            const nonce = secureRandomBytes(GCM_NONCE_BYTES);
-            const key = await crypto.subtle.importKey(
-                'raw',
-                keyBytes,
-                { name: 'AES-GCM', length: 256 },
-                false,
-                ['encrypt']
-            );
-            const encoded = new TextEncoder().encode(dataToEncrypt);
-            const ciphertextWithTag = await crypto.subtle.encrypt(
-                { name: 'AES-GCM', iv: nonce, tagLength: 128 },
-                key,
-                encoded
-            );
-            return {
-                cipherText: uint8ArrayToHex(new Uint8Array(ciphertextWithTag)),
-                cipherKey: uint8ArrayToHex(keyBytes),
-                cipherIV: uint8ArrayToHex(nonce),
-                cipherOpenSSL: null,
-                version: '2'
-            };
-        }
-
-        let salt        = uint8ArrayToWordArray(secureRandomBytes(16));
-        let passphrase  = uint8ArrayToWordArray(secureRandomBytes(16));
-        let iv          = uint8ArrayToWordArray(secureRandomBytes(16));
-
-        const encryptionOptions = {
-            iv      : iv,
-            mode    : CryptoJS.mode.CTR,
-            padding : CryptoJS.pad.NoPadding,
-            hasher  : CryptoJS.algo.SHA256
-        };
-
-        const key = CryptoJS.PBKDF2(passphrase, salt, {
-            keySize: 256/32,
-            iterations: 100000
-        });
-
-        const ciphertext = CryptoJS.AES.encrypt(dataToEncrypt, key, encryptionOptions);
-
+        const keyBytes = secureRandomBytes(KEY_BYTES);
+        const nonce = secureRandomBytes(GCM_NONCE_BYTES);
+        const key = await crypto.subtle.importKey(
+            'raw',
+            keyBytes,
+            { name: 'AES-GCM', length: 256 },
+            false,
+            ['encrypt']
+        );
+        const encoded = new TextEncoder().encode(dataToEncrypt);
+        const ciphertextWithTag = await crypto.subtle.encrypt(
+            { name: 'AES-GCM', iv: nonce, tagLength: 128 },
+            key,
+            encoded
+        );
         return {
-            cipherText: ciphertext.ciphertext.toString(CryptoJS.enc.Hex),
-            cipherKey: ciphertext.key.toString(CryptoJS.enc.Hex),
-            cipherIV: ciphertext.iv.toString(CryptoJS.enc.Hex),
-            cipherOpenSSL: ciphertext.toString(),
-            version: '1'
+            cipherText: uint8ArrayToHex(new Uint8Array(ciphertextWithTag)),
+            cipherKey: uint8ArrayToHex(keyBytes),
+            cipherIV: uint8ArrayToHex(nonce),
+            version: CURRENT_VAULT_VERSION
         };
     };
 
     static decrypt = async (dataToDecrypt, secretKey, iv, version = CURRENT_VAULT_VERSION) => {
-        if (!VAULT_VERSIONS[version]) {
-            throw new Error(`Unsupported vault version: ${version}. Please update your software.`);
-        }
-
-        if (version === '2') {
-            validateHexInput(iv, 'IV', GCM_NONCE_BYTES, null);
-            validateHexInput(secretKey, 'key', KEY_BYTES, null);
-            validateHexInput(dataToDecrypt, 'ciphertext', null, MAX_CIPHERTEXT_HEX_LENGTH);
-            const key = await crypto.subtle.importKey(
-                'raw',
-                hexToUint8Array(secretKey),
-                { name: 'AES-GCM', length: 256 },
-                false,
-                ['decrypt']
-            );
-            const nonce = hexToUint8Array(iv);
-            const ciphertextWithTag = hexToUint8Array(dataToDecrypt);
-            const plaintext = await crypto.subtle.decrypt(
-                { name: 'AES-GCM', iv: nonce, tagLength: 128 },
-                key,
-                ciphertextWithTag
-            );
-            return new TextDecoder().decode(plaintext);
-        }
-
-        validateHexInput(iv, 'IV', IV_BYTES, null);
+        assertSupportedVersion(version);
+        validateHexInput(iv, 'IV', GCM_NONCE_BYTES, null);
         validateHexInput(secretKey, 'key', KEY_BYTES, null);
         validateHexInput(dataToDecrypt, 'ciphertext', null, MAX_CIPHERTEXT_HEX_LENGTH);
-
-        const encryptionOptions = {
-            iv      : CryptoJS.enc.Hex.parse(iv),
-            mode    : CryptoJS.mode.CTR,
-            padding : CryptoJS.pad.NoPadding,
-            hasher  : CryptoJS.algo.SHA256
-        };
-
-        const key = CryptoJS.enc.Hex.parse(secretKey);
-        const ciphertext = CryptoJS.enc.Hex.parse(dataToDecrypt);
-        const decrypted = CryptoJS.AES.decrypt({ciphertext:ciphertext}, key, encryptionOptions);
-        return decrypted.toString(CryptoJS.enc.Utf8);
+        const key = await crypto.subtle.importKey(
+            'raw',
+            hexToUint8Array(secretKey),
+            { name: 'AES-GCM', length: 256 },
+            false,
+            ['decrypt']
+        );
+        const plaintext = await crypto.subtle.decrypt(
+            { name: 'AES-GCM', iv: hexToUint8Array(iv), tagLength: 128 },
+            key,
+            hexToUint8Array(dataToDecrypt)
+        );
+        return new TextDecoder().decode(plaintext);
     };
 
+    // Shamir's Secret Sharing over GF(2^8); the library needs at least 2 shares and a threshold of at least 2.
     static splitKey = async (secretKey, numberOfShares, threshold, version = CURRENT_VAULT_VERSION) => {
-        const MAX_SECRET_KEY_LENGTH = 2048;
-
-        if (typeof secretKey !== 'string' || secretKey.length === 0) {
-            throw new Error('splitKey: secretKey must be a non-empty string.');
-        }
-        if (secretKey.length > MAX_SECRET_KEY_LENGTH) {
-            throw new Error(`splitKey: secretKey exceeds maximum length (${MAX_SECRET_KEY_LENGTH}).`);
+        assertSupportedVersion(version);
+        if (typeof secretKey !== 'string' || secretKey.length !== KEY_BYTES * 2 || !HEX_REGEX.test(secretKey)) {
+            throw new Error(`splitKey: secretKey must be ${KEY_BYTES}-byte hex (${KEY_BYTES * 2} characters).`);
         }
 
         const n = Number(numberOfShares);
         const t = Number(threshold);
-        if (!Number.isInteger(n) || n < 1 || n > LIMITS.MAX_KEYS) {
-            throw new Error(`splitKey: numberOfShares must be an integer from 1 to ${LIMITS.MAX_KEYS}.`);
+        if (!Number.isInteger(n) || n < 2 || n > LIMITS.MAX_KEYS) {
+            throw new Error(`splitKey: numberOfShares must be an integer from 2 to ${LIMITS.MAX_KEYS}.`);
         }
-        if (!Number.isInteger(t) || t < 1 || t > n) {
-            throw new Error('splitKey: threshold must be an integer from 1 to numberOfShares.');
-        }
-        if (n > 1 && t < 2) {
-            throw new Error('Cryptographic library requires threshold >= 2 for multiple keys. Use single key instead.');
+        if (!Number.isInteger(t) || t < 2 || t > n) {
+            throw new Error('splitKey: threshold must be an integer from 2 to numberOfShares.');
         }
 
-        if (version === '2') {
-            if (secretKey.length !== 64 || !HEX_REGEX.test(secretKey)) {
-                throw new Error('splitKey: for v2, secretKey must be 32-byte hex (64 characters).');
-            }
-            const secret = hexToUint8Array(secretKey);
-            const shareArrays = await shamirSplit(secret, n, t);
-            return shareArrays.map(arr => uint8ArrayToHex(arr));
-        }
-
-        const pwHex = secrets.str2hex(secretKey);
-        const shares = secrets.share(pwHex, n, t);
-        return shares;
+        const shareArrays = await shamirSplit(hexToUint8Array(secretKey), n, t);
+        return shareArrays.map(arr => uint8ArrayToHex(arr));
     };
 
     static combineShares = async (shares, version = CURRENT_VAULT_VERSION) => {
+        assertSupportedVersion(version);
         const MAX_SHARES = LIMITS.MAX_KEYS;
         const MAX_SHARE_LENGTH = 2048;
 
@@ -228,42 +153,25 @@ export class EncryptionService {
             throw new Error(`combineShares: too many shares (max ${MAX_SHARES}).`);
         }
         for (let i = 0; i < shares.length; i++) {
-            if (typeof shares[i] !== 'string' || shares[i].length === 0) {
+            const s = shares[i];
+            if (typeof s !== 'string' || s.length === 0) {
                 throw new Error(`combineShares: share at index ${i} must be a non-empty string.`);
             }
-            if (shares[i].length > MAX_SHARE_LENGTH) {
+            if (s.length > MAX_SHARE_LENGTH) {
                 throw new Error(`combineShares: share at index ${i} exceeds maximum length.`);
             }
-        }
-
-        if (version === '2') {
-            for (let i = 0; i < shares.length; i++) {
-                const s = shares[i];
-                if (typeof s !== 'string' || s.length === 0) {
-                    throw new Error(`combineShares: share at index ${i} must be a non-empty string.`);
-                }
-                if (s.length % 2 !== 0 || !HEX_REGEX.test(s)) {
-                    throw new Error(`combineShares: share at index ${i} must be a valid hex string with even length.`);
-                }
-            }
-            try {
-                const shareArrays = shares.map(hex => hexToUint8Array(hex));
-                const secret = await shamirCombine(shareArrays);
-                return uint8ArrayToHex(secret);
-            } catch (error) {
-                throw new Error(`Failed to combine shares: ${error.message}`);
+            if (s.length % 2 !== 0 || !HEX_REGEX.test(s)) {
+                throw new Error(`combineShares: share at index ${i} must be a valid hex string with even length.`);
             }
         }
 
         try {
-            const comb = secrets.combine(shares);
-            return secrets.hex2str(comb);
+            const secret = await shamirCombine(shares.map(hex => hexToUint8Array(hex)));
+            return uint8ArrayToHex(secret);
         } catch (error) {
             throw new Error(`Failed to combine shares: ${error.message}`);
         }
     };
-
-
 
     static generateListOfCombinedWords = (amount) => {
         const mnemonic = [];
@@ -297,4 +205,3 @@ export class EncryptionService {
         return returnArray;
     }
 }
-

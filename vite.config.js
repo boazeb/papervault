@@ -7,9 +7,13 @@ import { nodePolyfills } from 'vite-plugin-node-polyfills';
 export default defineConfig({
   plugins: [
     react(),
-    // Replaces the webpack polyfills that deps like bip39 / crypto-js / @react-pdf expect
-    // in the browser (crypto, buffer, stream, process, …) plus the Buffer/process globals.
+    // Replaces the webpack polyfills that deps like bip39 / @react-pdf expect in the
+    // browser (buffer, stream, process, …) plus the Buffer/process globals.
+    // `crypto` is excluded on purpose: nothing needs Node's crypto module since v1 vaults
+    // were dropped, and its polyfill (crypto-browserify) bundles elliptic-curve code we
+    // never call. Vault crypto uses the browser's built-in Web Crypto API.
     nodePolyfills({
+      exclude: ['crypto'],
       globals: { Buffer: true, process: true, global: true },
       protocolImports: true,
     }),

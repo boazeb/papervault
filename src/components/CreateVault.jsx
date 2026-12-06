@@ -31,7 +31,6 @@ function CreateVault(props) {
     const [cipherText, setCiphertext] = useState(null);
     const [, setCipherKey] = useState(null);
     const [cipherIV, setCipherIV] = useState(null);
-    const [, setCipherOpenSSL] = useState(null);
     const [consensus, setConsensus] = useState(2);
     const [vaultIdent, setVaultIdent] = useState(null);
     const [wizardStep, setWizardStep] = useState(1);
@@ -138,27 +137,21 @@ function CreateVault(props) {
                 setVaultColors(generateColors());
                 setTotalPages(calculateHowManyPages(compressedSecretValue));
 
-                EncryptionService.encrypt(compressedSecretValue, false).then((encryptionResult) => {
+                EncryptionService.encrypt(compressedSecretValue).then((encryptionResult) => {
                     setCiphertext(encryptionResult.cipherText);
                     setCipherKey(encryptionResult.cipherKey);
                     setCipherIV(encryptionResult.cipherIV);
-                    setCipherOpenSSL(encryptionResult.cipherOpenSSL);
                     setVaultIdent('papervault-coldstorage');
                     setCreatedTimestamp(Math.floor(Date.now() / 1000));
 
                     const n = parseInt(totalShareholders, 10);
                     const t = parseInt(consensus, 10);
-                    const version = encryptionResult.version || '2';
-                    if (n === 1 && version === '1') {
-                        setShares([encryptionResult.cipherKey]);
-                    } else {
-                        EncryptionService.splitKey(encryptionResult.cipherKey, n, t, version).then((xshares) => {
-                            setShares(xshares);
-                        }).catch((err) => {
-                            console.error('splitKey failed', err);
-                            alert('Failed to generate keys: ' + (err?.message || 'Please try again.'));
-                        });
-                    }
+                    EncryptionService.splitKey(encryptionResult.cipherKey, n, t, encryptionResult.version).then((xshares) => {
+                        setShares(xshares);
+                    }).catch((err) => {
+                        console.error('splitKey failed', err);
+                        alert('Failed to generate keys: ' + (err?.message || 'Please try again.'));
+                    });
                 });
             }, 1000);
         }

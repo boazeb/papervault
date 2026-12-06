@@ -85,7 +85,7 @@ The QR payload shapes match the web app exactly:
 { ident: keyAlias, key: keyShare }
 ```
 
-V1 vault decryption (legacy CryptoJS / AES-CTR / `secrets.js`) lives in the web app, not here — this package is v2-only by design.
+This package is v2-only. Support for the original v1 vault format (CryptoJS / AES-CTR / `secrets.js`) has been removed from the web app too; PaperVault 1.3.0 is the last release that can unlock v1 vaults.
 
 ## 🛡️ Security Notes
 

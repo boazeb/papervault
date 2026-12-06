@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Layout from '../components/Layout';
 import { EncryptionService } from '../services/EncryptionService';
-import { VAULT_VERSIONS } from '../config/vaultConfig';
+import { getUnsupportedVaultMessage } from '../config/vaultConfig';
 import { LIMITS } from '../config/limits';
 import '../style/index.css';
 import '../style/createPage.css';
@@ -14,7 +14,6 @@ import UnlockedVault from '../components/UnlockedVault';
 import { useCameraManager } from '../hooks/useCameraManager';
 
 import SingleQRUnlock from '../components/SingleQRUnlock';
-import LegacyMultiQRUnlock from '../components/LegacyMultiQRUnlock';
 
 function UnlockPage() {
     const navigate = useNavigate();
@@ -104,12 +103,13 @@ function UnlockPage() {
         }
 
         if (jsonObject.id===1) {
-            if (!jsonObject.version) {
-                jsonObject.version = '1';
-            } else if (!VAULT_VERSIONS[jsonObject.version]) {
-                alert('This vault was created with a newer version of PaperVault.xyz. Please update your software.');
+            const unsupportedMessage = getUnsupportedVaultMessage(jsonObject.version);
+            if (unsupportedMessage) {
+                alert(unsupportedMessage);
+                setTimeout(() => setIsProcessing(false), 300);
+                return;
             }
-            
+
             setMetadata(jsonObject);
             
             if (jsonObject.data) {
@@ -120,7 +120,7 @@ function UnlockPage() {
                 setNumOfQRsScanned(1);
             }
         } else {
-            // Legacy format: Handle data shards
+            // Large vaults are split across QRs: metadata QR (id 1), then data QR(s) (id 2+)
             if (jsonObject.id !== (numOfQRsScanned+1)) {
                 alert('please scan shard #' + (numOfQRsScanned));
                 setTimeout(() => setIsProcessing(false), 300);
@@ -238,21 +238,7 @@ function UnlockPage() {
             return;
         }
 
-        const getCipherKey = () => {
-            if (metadata.threshold === 1) {
-                if (!unlockShares[0]) {
-                    return Promise.reject(new Error('Invalid unlock key data. Please scan key QR again.'));
-                }
-                // V2 with one share: the share is a shamir share, combine to get key. V1: the single "share" is the raw key.
-                if (metadata.version === '2') {
-                    return EncryptionService.combineShares([unlockShares[0]], metadata.version);
-                }
-                return Promise.resolve(unlockShares[0]);
-            }
-            return EncryptionService.combineShares(unlockShares, metadata.version);
-        };
-
-        getCipherKey().then((cipherKey) => {
+        EncryptionService.combineShares(unlockShares, metadata.version).then((cipherKey) => {
             if (!cipherKey) {
                 alert('Failed to combine unlock keys. Please scan key QR codes again.');
                 return;
@@ -273,46 +259,6 @@ function UnlockPage() {
     };
 
 
-    const getClassType = (index, rowType) => {
-        let returnClass = ' unlockrowItem ';
-        if (scanType==='vault' && rowType==='vault') {
-            returnClass = returnClass + ' unlockrowItemVault ';
-            if (numOfQRsScanned-1>=index) {
-                returnClass = returnClass + ' unlockrowItemSuccess ';
-                return returnClass;
-            }
-            if (index===numOfQRsScanned) {
-                returnClass = returnClass + ' activeQR ';
-                return returnClass;
-            }
-        }
-
-        if (scanType==='key' && rowType==='key') {
-            let returnClass = ' unlockrowItem ';
-            returnClass = returnClass + ' unlockrowItemKey ';
-            if (scannedKeys.includes(metadata.keys[index].alias)) {
-                return returnClass + ' unlockrowItemSuccess ';
-            }
-        }
-
-        if (scanType==='key' && rowType==='vault') {
-            returnClass = returnClass + ' unlockrowItemSuccess ';
-        }
-
-        return returnClass;
-    };
-
-    const getKeyClass = (keyname) => {
-        let returnClass = ' unlockrowItem ';
-        if (scannedKeys.includes(keyname)) {
-            return returnClass + ' unlockrowItemSuccess ';
-        }
-        if (scanType === 'key' && !scannedKeys.includes(keyname)) {
-            return returnClass + ' activeQR ';
-        }
-        return returnClass;
-    }
-
     const cleanupSensitiveData = () => {
         // Clear application state so the app doesn't keep showing or reusing secrets.
         // For full clearing from memory, the user should close the tab or browser (see UnlockedVault copy).
@@ -323,18 +269,6 @@ function UnlockPage() {
         setScannedKeys([]);
         setNumOfQRsScanned(0);
         setNumOfQRKEYSsScanned(0);
-    };
-
-    const [forceFormat, setForceFormat] = useState(null);
-    
-    const getVaultFormat = () => {
-        if (forceFormat) return forceFormat;
-        if (!metadata) return 'single';
-        return metadata.version === '1' ? 'legacy' : 'single';
-    };
-
-    const isUsingUnifiedComponent = () => {
-        return getVaultFormat() === 'single';
     };
 
     if (unlocked) {
@@ -384,53 +318,20 @@ function UnlockPage() {
                                 />
                             ) : wizardStep === 2 ? (
                                 <div className="scanning-wrapper">
-                                    {/* NEW: Component routing based on vault format */}
-                                    {isUsingUnifiedComponent() ? (
-                                        <SingleQRUnlock
-                                            metadata={metadata}
-                                            numOfQRsScanned={numOfQRsScanned}
-                                            numOfQRKEYSsScanned={numOfQRKEYSsScanned}
-                                            scanType={scanType}
-                                            isProcessing={isProcessing}
-                                            scannedKeys={scannedKeys}
-                                            onScanResult={scannedSomething}
-                                            cameraManager={cameraManager}
-                                        />
-                                    ) : (
-                                        <LegacyMultiQRUnlock
-                                            metadata={metadata}
-                                            numOfQRsScanned={numOfQRsScanned}
-                                            numOfQRKEYSsScanned={numOfQRKEYSsScanned}
-                                            scanType={scanType}
-                                            isProcessing={isProcessing}
-                                            scannedKeys={scannedKeys}
-                                            onScanResult={scannedSomething}
-                                            getClassType={getClassType}
-                                            getKeyClass={getKeyClass}
-                                            VAULT_VERSIONS={VAULT_VERSIONS}
-                                            cameraManager={cameraManager}
-                                        />
-                                    )}
+                                    <SingleQRUnlock
+                                        metadata={metadata}
+                                        numOfQRsScanned={numOfQRsScanned}
+                                        numOfQRKEYSsScanned={numOfQRKEYSsScanned}
+                                        scanType={scanType}
+                                        isProcessing={isProcessing}
+                                        scannedKeys={scannedKeys}
+                                        onScanResult={scannedSomething}
+                                        cameraManager={cameraManager}
+                                    />
                                 </div>
                             ) : null}
 
-                            <div className="content-footer">
-                                {/* Format Selection - In footer during scanning */}
-                                {wizardStep === 2 && !metadata && (
-                                    <div className="format-selection-footer">
-                                        <span className="format-text">
-                                            Vault format: {getVaultFormat() === 'single' ? 'V2' : 'V1 (legacy format)'} • 
-                                        </span>
-                                        <button 
-                                            className="format-link"
-                                            onClick={() => setForceFormat(getVaultFormat() === 'single' ? 'legacy' : 'single')}
-                                        >
-                                            Switch to {getVaultFormat() === 'single' ? 'V1 (legacy format)' : 'V2'}
-                                        </button>
-                                    </div>
-                                )}
-                                
-                            </div>
+                            <div className="content-footer"></div>
                         </div>
                     </div>
                 </div>
